@@ -1,0 +1,84 @@
+services:
+  roach1:
+    image: cockroachdb/cockroach:v23.2.0
+    container_name: roach1
+    command: start --insecure --store=node1 --listen-addr=0.0.0.0:26257 --advertise-addr=roach1:26257 --join=roach1:26257,roach2:26257
+    ports:
+      - "26257:26257"
+      - "8081:8080"
+    networks:
+      - twitter_net
+    volumes:
+      - roach1:/cockroach/cockroach-data
+
+  roach2:
+    image: cockroachdb/cockroach:v23.2.0
+    container_name: roach2
+    command: start --insecure --store=node2 --listen-addr=0.0.0.0:26257 --advertise-addr=roach2:26257 --join=roach1:26257,roach2:26257
+    depends_on:
+      - roach1
+    networks:
+      - twitter_net
+    volumes:
+      - roach2:/cockroach/cockroach-data
+
+  roach-init:
+    image: cockroachdb/cockroach:v23.2.0
+    networks:
+      - twitter_net
+    depends_on:
+      - roach1
+      - roach2
+    entrypoint: >
+      /bin/bash -c "
+      sleep 10;
+      cockroach init --insecure --host=roach1:26257 || echo 'Already init';
+      cockroach sql --insecure --host=roach1:26257 -e 'CREATE DATABASE IF NOT EXISTS twitter;';
+      cockroach sql --insecure --host=roach1:26257 --database=twitter -e '
+        CREATE TABLE IF NOT EXISTS messages (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            content STRING NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );';
+      "
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    networks:
+      - twitter_net
+
+  api:
+    build: .
+    restart: always
+    depends_on:
+      - roach-init
+      - rabbitmq
+    networks:
+      - twitter_net
+    env_file:
+      - .env
+    ports:
+      - "8080:8080"
+    command: ["/app/api"]
+
+  bot:
+    build: .
+    depends_on:
+      - api
+    networks:
+      - twitter_net
+    env_file:
+      - .env
+    command: ["/app/bot"]
+
+
+networks:
+  twitter_net:
+    driver: bridge
+
+volumes:
+  roach1:
+  roach2:

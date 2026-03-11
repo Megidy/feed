@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS messages (
+    id UUID NOT NULL PRIMARY KEY,
+    content STRING NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
